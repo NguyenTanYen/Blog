@@ -1,4 +1,4 @@
-# Blog Việt
+# Blog Viết
 
 A personal blog platform built with React + TypeScript + Vite, deployed on Vercel, with backend services from Supabase.
 
