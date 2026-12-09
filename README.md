@@ -1,104 +1,222 @@
 # Blog Việt
 
-Blog cá nhân để viết, chia sẻ cuộc sống và hình ảnh. Người đọc đăng nhập Google để bình luận và có thể chọn **ẩn danh**. Khi đó người đọc khác không thấy tên, nhưng admin vẫn biết ai viết.
+A personal blog platform built with React + TypeScript + Vite, deployed on Vercel, with backend services from Supabase.
 
-## Kiến trúc
+## 📖 Overview
 
-```
-Trình duyệt ──► Vercel (React + Vite, trang tĩnh)
-                    │  supabase-js (anon key)
-                    ▼
-              Supabase
-              ├─ Auth      : Google OAuth
-              ├─ Postgres  : posts, post_images, comments, profiles (+ RLS)
-              └─ Storage   : bucket "post-images"
-```
+**Blog Việt** is a personal blogging platform where users can:
 
-| Thành phần | Công nghệ | Chi phí |
-|---|---|---|
-| Frontend | React 18, TypeScript, Vite, React Router | — |
-| Hosting | Vercel (tự deploy khi `git push`) | Free (Hobby) |
-| Backend | Supabase (DB + Auth + Storage) | Free tier |
-| Mã nguồn | GitHub | Free |
+- Read published articles with Markdown formatting
+- Comment on posts (with optional anonymous mode)
+- Admin users can manage posts, comments, and users
+- Authentication via Google OAuth
 
-**Bảo mật nằm ở database (Row Level Security), không nằm ở giao diện.** Anon key là khoá công khai, nên ai cũng có thể gọi API trực tiếp, và RLS sẽ chặn mọi thao tác không hợp lệ:
+The architecture follows a **client-side only** approach with security enforced at the database level (Row Level Security in Supabase).
 
-| Ai | Được làm gì |
-|---|---|
-| Khách | Đọc bài đã đăng, đọc bình luận qua view `public_comments` (không có user_id hay email) |
-| Người đọc đã đăng nhập | Thêm các quyền trên: bình luận (công khai hoặc ẩn danh), xoá bình luận của mình, đổi tên hiển thị |
-| Người bị khoá | Không bình luận được, và không tự gỡ khoá được |
-| Admin | Toàn quyền với bài viết, ảnh, bình luận; xem danh tính thật; khoá người dùng |
+## 🏗️ Architecture
 
-## Cấu trúc thư mục
-
-```
-supabase/schema.sql        # Toàn bộ bảng, RLS, trigger, storage — chạy 1 lần
-src/
-  lib/                     # supabase client, upload ảnh, format/slugify
-  contexts/AuthContext.tsx # đăng nhập Google, profile, isAdmin
-  components/              # Layout, CommentSection, Gallery (lightbox), Markdown...
-  pages/                   # Home, PostDetail, ProfilePage
-  pages/admin/             # AdminPosts, PostEditor, AdminComments, AdminUsers
+```text
+Browser ──► Vercel (React + Vite, static site)
+              │  supabase-js (anon key)
+              ▼
+        Supabase
+        ├─ Auth: Google OAuth (login required to comment)
+        ├─ Postgres: posts, post_images, comments, profiles (with RLS)
+        └─ Storage: bucket "post-images" (images for articles)
 ```
 
-## Cài đặt từng bước
+## 📋 Key Security Points
 
-### 1. Tạo project Supabase
-1. Vào https://supabase.com → **New project** (nên chọn region Singapore cho gần Việt Nam).
-2. Mở **SQL Editor** → dán toàn bộ nội dung `supabase/schema.sql` → **Run**.
-3. Vào **Project Settings → API**, copy **Project URL** và **anon / publishable key**.
+- **Anon key is public** — anyone can call the API directly
+- **All data protection via Supabase RLS policies** — security lives in the database, not the frontend
+- **Google OAuth required** for commenting (prevents spam)
+- **Admin capabilities** fully enforced via database functions and triggers
 
-### 2. Bật đăng nhập Google
-1. Vào https://console.cloud.google.com → tạo project → **APIs & Services → OAuth consent screen** (chọn External, điền tên app và email).
-2. **Credentials → Create credentials → OAuth client ID** → loại **Web application**.
-   - *Authorized redirect URIs*: `https://<project-ref>.supabase.co/auth/v1/callback`
-3. Copy **Client ID** và **Client Secret** → trong Supabase: **Authentication → Sign In / Providers → Google** → bật lên và dán vào.
+## 🛠️ Tech Stack
 
-### 3. Chạy ở máy
-```bash
-npm install
-cp .env.example .env      # Windows: copy .env.example .env
-# điền VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY vào .env
-npm run dev               # http://localhost:5173
-```
-Trong Supabase → **Authentication → URL Configuration** → mục *Redirect URLs*, thêm `http://localhost:5173/**`.
+| Component | Technology |
+|-----------|------------|
+| **Frontend** | React 18, TypeScript, Vite, React Router |
+| **Hosting** | Vercel (free Hobby tier, auto-deploy on `git push`) |
+| **Backend** | Supabase (PostgreSQL + Auth + Storage) |
+| **Database** | PostgreSQL with Row Level Security (RLS) |
+| **Styling** | Custom CSS with CSS variables, light/dark mode support |
+| **Markdown** | react-markdown + remark-gfm |
 
-### 4. Cấp quyền admin cho chính bạn
-Đăng nhập web bằng Google 1 lần, rồi vào SQL Editor chạy:
-```sql
-update public.profiles set role = 'admin' where email = 'email-cua-ban@gmail.com';
-```
-Tải lại trang. Mục **Quản trị** sẽ xuất hiện trên thanh menu.
+## ⚙️ Local Development
 
-### 5. Deploy lên Vercel (tự động)
-1. Đẩy code lên GitHub:
+### Prerequisites
+
+- Node.js (v18+ recommended)
+- Supabase project
+- Google OAuth configuration
+
+### Setup Steps
+
+1. **Clone the repository**
    ```bash
-   git init && git add . && git commit -m "Blog Việt v1"
+   git clone https://github.com/NguyenTanYen/Blog.git
+   cd Blog
+   ```
+
+2. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+3. **Configure environment variables**
+   - Copy `.env.example` to `.env`
+   - Fill in your Supabase credentials:
+     ```
+     VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+     VITE_SUPABASE_ANON_KEY=your-anon-publishable-key
+     ```
+   - **Never commit `.env` to version control** — it contains sensitive keys
+
+4. **Set up Google OAuth**
+   - Create OAuth client ID in Google Cloud Console
+   - Configure redirect URIs in Supabase:
+     - Development: `http://localhost:5173/**`
+     - Production: `https://your-app.vercel.app/**`
+
+5. **Run development server**
+   ```bash
+   npm run dev
+   # Opens at http://localhost:5173
+   ```
+
+6. **Create admin account**
+   - Log in via Google once
+   - Run in Supabase SQL Editor (replace with your email):
+     ```sql
+     update public.profiles set role = 'admin' where email = 'your-email@gmail.com';
+     ```
+
+### Available Scripts
+
+| Script | Description |
+|--------|-------------|
+| `npm run dev` | Start development server (Vite) |
+| `npm run build` | Build for production (TypeScript + Vite) |
+| `npm run preview` | Preview production build locally |
+
+## 🚀 Deployment to Vercel
+
+### Method 1: GitHub Auto-Deploy (Recommended)
+
+1. **Push code to GitHub**
+   ```bash
+   git init
+   git add . git commit -m "Initial commit"
    git branch -M main
    git remote add origin https://github.com/<username>/blog-viet.git
    git push -u origin main
    ```
-2. Vào https://vercel.com → đăng nhập bằng GitHub → **Add New → Project** → chọn repo. Vercel tự nhận Vite.
-3. Ở **Environment Variables**, thêm `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY` → **Deploy**.
-4. Quay lại Supabase → **Authentication → URL Configuration**:
-   - *Site URL*: `https://<ten-du-an>.vercel.app`
-   - *Redirect URLs*: thêm `https://<ten-du-an>.vercel.app/**`
 
-**Sau khi xong:**
-- **Viết bài, đăng ảnh, quản lý bình luận** diễn ra trên trang `/admin` và lưu thẳng vào Supabase, nên **không cần deploy lại**.
-- **Sửa code** chỉ cần `git push`, Vercel sẽ tự build và deploy trong khoảng 1 phút.
+2. **Create Vercel Project**
+   - Go to https://vercel.com and log in with GitHub
+   - Click "Add New" → "Import Project" → select your repo
+   - Vercel will automatically detect Vite framework
 
-## Viết bài
-- Nội dung dùng **Markdown** (`# tiêu đề`, `**đậm**`, `> trích dẫn`, `- danh sách`). Có tab *Xem trước*.
-- **Chèn ảnh vào nội dung**: ảnh được upload rồi tự chèn vào vị trí con trỏ.
-- **Album ảnh**: chọn nhiều ảnh cùng lúc, thêm chú thích, sắp xếp thứ tự. Người đọc bấm vào ảnh để xem phóng to.
-- Ảnh chụp điện thoại được tự thu nhỏ (cạnh dài tối đa 2000px, JPEG 85%) trước khi upload để tiết kiệm dung lượng.
+3. **Configure Environment Variables** (in Vercel Dashboard)
+   - `VITE_SUPABASE_URL` — your Supabase project URL
+   - `VITE_SUPABASE_ANON_KEY` — your Supabase anon key
+   - (Optional) `VITE_SITE_NAME`, `VITE_SITE_TAGLINE`
 
-## Giới hạn đã biết
-- **Xoá hẳn tài khoản người dùng** phải làm trong Supabase Dashboard (Authentication → Users), vì thao tác này cần service role key, không được đặt ở frontend. Trong web có chức năng **Khoá** để thay thế.
-- Ảnh bìa và ảnh chèn trong nội dung không tự xoá khỏi Storage khi xoá bài (chỉ ảnh album mới tự xoá).
-- Chưa có giới hạn tần suất bình luận (rate limit). Vì bắt buộc đăng nhập Google và admin có thể khoá người dùng, rủi ro spam thấp với blog cá nhân.
-- Gói free của Supabase có thể **tạm dừng project** nếu lâu không có truy cập, và có giới hạn dung lượng DB/Storage. Hãy kiểm tra trang pricing của Supabase để biết con số hiện tại.
-- Nếu chạy công cụ *Security Advisor* của Supabase, nó sẽ cảnh báo view `public_comments` là "security definer view". Đây là **cố ý**: view cần đọc bảng gốc nhưng chỉ trả ra tên hiển thị hoặc chữ "Ẩn danh".
-# Blog
+4. **Configure Supabase for Production**
+   - Go to Supabase → Authentication → URL Configuration
+   - Add your Vercel domain:
+     - **Site URL**: `https://<your-app>.vercel.app`
+     - **Redirect URLs**: `https://<your-app>.vercel.app/**`
+
+5. **Deploy**
+   - Vercel will auto-detect Vite and build
+   - First deploy may take ~1-2 minutes
+   - Subsequent pushes deploy automatically
+
+### Method 2: Vercel CLI
+
+```bash
+# Install Vercel CLI
+npm i -g vercel
+
+# Login and link project
+vercel login
+vercel link
+
+# Deploy
+vercel
+```
+
+## 📁 Project Structure
+
+```
+Blog_viet/
+├── .env.example           # Environment variables template (NOT committed)
+├── .gitignore             # Git ignore rules
+├── index.html             # HTML entry point
+├── package.json           # Dependencies and scripts
+├── vite.config.ts         # Vite configuration
+├── tsconfig.json          # TypeScript config
+├── supabase/
+│   ├── schema.sql         # Complete DB schema (run once)
+│   └── migrations/        # Additional migrations
+├── src/
+│   ├── lib/               # Supabase client, upload helpers, format functions
+│   ├── contexts/AuthContext.tsx  # Google auth, profile, isAdmin
+│   ├── components/        # UI components (Layout, CommentSection, Gallery, etc.)
+│   ├── pages/             # Page components (Home, PostDetail, Profile, Admin)
+│   │   └── admin/         # Admin-only pages (Posts, Comments, Users, Tags)
+│   ├── types.ts           # TypeScript interfaces
+│   └── config.ts          # Site configuration (name, tagline)
+├── src/index.css          # Global CSS with variables + dark mode
+├── vercel.json            # Vercel deployment config (optional)
+└── README.md              # This file
+```
+
+## 📦 What's Included
+
+✅ **Complete blog functionality:**
+- Post creation/editing with Markdown editor
+- Image upload (cover photos, inline images, gallery albums)
+- Comment system with anonymous option
+- Rate limiting (1 comment per 30 seconds per user)
+- Full-text search on articles
+- Tag/category system
+
+✅ **Admin panel:**
+- Manage all posts (draft/published status)
+- Moderate comments (hide/show, edit, delete)
+- User management (ban/unban, rename)
+- Tag/Category management
+
+✅ **User features:**
+- Google OAuth login
+- Profile page with display name editing
+- Anonymous commenting option
+- Responsive design (mobile-friendly)
+- Dark mode support
+
+✅ **Developer experience:**
+- TypeScript throughout
+- Vite HMR for fast development
+- ESBuild-powered production build
+- Comprehensive CSS with CSS variables
+- Responsive breakpoints
+
+## 🚫 What's NOT Included (by design)
+
+- ❌ **Service role key** — never commit this to repo
+- ❌ **Real `.env` file** — only `.env.example` is tracked
+- ❌ **Database backups** — managed via Supabase dashboard
+- ❌ **User passwords** — handled by Supabase Auth
+
+## 📄 License
+
+This project is open source. See the repository for license details.
+
+## 🙏 Acknowledgments
+
+- [Supabase](https://supabase.com) for backend infrastructure
+- [Vercel](https://vercel.com) for hosting
+- [React](https://reactjs.org) and [TypeScript](https://www.typescriptlang.org) ecosystem
