@@ -5,3 +5,6 @@ dist
 *.log
 .DS_Store
 .vercel
+tsconfig.tsbuildinfo
+deploy_blog.bat
+chon
