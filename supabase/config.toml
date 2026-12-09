@@ -1,0 +1,7 @@
+# Cấu hình tối thiểu cho Supabase GitHub integration.
+# Mỗi lần push lên nhánh main, Supabase tự chạy các file mới trong supabase/migrations/
+# theo thứ tự tên file (000_, 001_, 002_, ...). File đã chạy sẽ không chạy lại.
+#
+# Thêm thay đổi database mới: tạo file supabase/migrations/003_ten_thay_doi.sql
+# (số lớn hơn file cuối cùng), KHÔNG sửa file cũ đã chạy.
+project_id = "blog-viet"

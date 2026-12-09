@@ -7,7 +7,7 @@ import type { PublicComment } from '../types';
 import Avatar from './Avatar';
 
 export default function CommentSection({ postId }: { postId: string }) {
-  const { session, profile, signInWithGoogle } = useAuth();
+  const { session, profile, isAdmin, signInWithGoogle } = useAuth();
   const userId = session?.user.id ?? null;
 
   const [comments, setComments] = useState<PublicComment[]>([]);
@@ -16,8 +16,8 @@ export default function CommentSection({ postId }: { postId: string }) {
   const [anonymous, setAnonymous] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [rateLimited, setRateLimited] = useState(false);
-  const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
+  // Số giây còn phải đợi trước khi được bình luận tiếp (server mới là nơi quyết định)
+  const [cooldown, setCooldown] = useState(0);
 
   const load = useCallback(async () => {
     // Đọc từ view public_comments: không bao giờ chứa user_id/email.
@@ -36,45 +36,30 @@ export default function CommentSection({ postId }: { postId: string }) {
     void load();
   }, [load, userId]);
 
-  // Check rate limit before submit
-  const checkRateLimit = useCallback(async (uid: string) => {
-    const { data, error } = await supabase.rpc('check_comment_rate_limit', { p_user_id: uid });
-    if (error) {
-      console.warn('Rate limit check failed:', error.message);
-      return true; // Allow on error (fail open)
-    }
-    return data as boolean;
-  }, []);
-
-  // Countdown timer for rate limit display
+  // Khi vào trang (hoặc F5) hỏi server còn phải đợi bao lâu, để đếm ngược không bị reset
   useEffect(() => {
-    if (!rateLimited || rateLimitSeconds <= 0) return;
-    const timer = setInterval(() => {
-      setRateLimitSeconds((s) => {
-        if (s <= 1) {
-          setRateLimited(false);
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
+    if (!userId) {
+      setCooldown(0);
+      return;
+    }
+    supabase.rpc('comment_cooldown_seconds').then(({ data, error }) => {
+      if (!error && typeof data === 'number') setCooldown(data);
+    });
+  }, [userId]);
+
+  // Đếm ngược mỗi giây
+  const counting = cooldown > 0;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(timer);
-  }, [rateLimited, rateLimitSeconds]);
+  }, [counting]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!userId) return;
+    if (!userId || cooldown > 0) return;
     const text = content.trim();
     if (!text) return;
-
-    // Check rate limit client-side for better UX
-    const allowed = await checkRateLimit(userId);
-    if (!allowed) {
-      setRateLimited(true);
-      setRateLimitSeconds(30);
-      setError('Vui lòng đợi 30 giây trước khi bình luận tiếp.');
-      return;
-    }
 
     setSubmitting(true);
     setError(null);
@@ -84,17 +69,17 @@ export default function CommentSection({ postId }: { postId: string }) {
     setSubmitting(false);
 
     if (error) {
-      // Check if it's a rate limit error from DB trigger
+      // Lỗi rate limit do trigger enforce_comment_rate_limit (migration 002) trả về; hint = số giây còn lại
       if (error.code === 'P0001' && error.message.includes('rate limit')) {
-        setRateLimited(true);
-        setRateLimitSeconds(30);
-        setError('Bạn đang bình luận quá nhanh. Vui lòng đợi 30 giây.');
+        setCooldown(Number(error.hint) || 30);
+        setError('Bạn đang bình luận quá nhanh, vui lòng đợi một chút.');
       } else {
         setError('Không gửi được bình luận: ' + error.message);
       }
       return;
     }
     setContent('');
+    if (!isAdmin) setCooldown(30);
     await load();
   }
 
@@ -139,8 +124,8 @@ export default function CommentSection({ postId }: { postId: string }) {
             <span className="muted small">
               {content.length}/{COMMENT_MAX_LENGTH}
             </span>
-            <button className="btn btn-primary" disabled={submitting || !content.trim() || rateLimited}>
-              {rateLimited ? `Vui lòng đợi {rateLimitSeconds}s...` : submitting ? 'Đang gửi...' : 'Gửi bình luận'}
+            <button className="btn btn-primary" disabled={submitting || !content.trim() || cooldown > 0}>
+              {cooldown > 0 ? `Đợi ${cooldown}s...` : submitting ? 'Đang gửi...' : 'Gửi bình luận'}
             </button>
           </div>
           <p className="muted small">

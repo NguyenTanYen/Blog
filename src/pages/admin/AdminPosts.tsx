@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { removeImages } from '../../lib/storage';
+import { extractPostImagePaths, removeImages } from '../../lib/storage';
 import { formatDate } from '../../lib/format';
 import type { Post, Tag } from '../../types';
 import Spinner from '../../components/Spinner';
@@ -37,19 +37,35 @@ export default function AdminPosts() {
   }, []);
 
   async function handleDelete(post: Row) {
-    if (!confirm(`Xoá vĩnh viễn bài "${post.title}"? Bình luận và album ảnh của bài cũng bị xoá.`)) return;
+    if (!confirm(`Xoá vĩnh viễn bài "${post.title}"? Bình luận và toàn bộ ảnh của bài cũng bị xoá.`)) return;
+    setError(null);
 
-    // Dọn file ảnh album trong Storage trước (row sẽ tự xoá theo ON DELETE CASCADE)
-    const { data: imgs } = await supabase.from('post_images').select('storage_path').eq('post_id', post.id);
+    // 1. Gom đường dẫn ảnh TRƯỚC khi xoá: album + ảnh bìa + ảnh chèn trong nội dung
+    const [{ data: imgs }, { data: full }] = await Promise.all([
+      supabase.from('post_images').select('storage_path').eq('post_id', post.id),
+      supabase.from('posts').select('cover_url, content').eq('id', post.id).single(),
+    ]);
+    const paths = Array.from(
+      new Set([
+        ...(imgs ?? []).map((i) => i.storage_path as string),
+        ...extractPostImagePaths(full?.cover_url ?? null, full?.content ?? ''),
+      ]),
+    );
+
+    // 2. Xoá bài (bình luận, album, tags tự xoá theo ON DELETE CASCADE)
+    const { error } = await supabase.from('posts').delete().eq('id', post.id);
+    if (error) {
+      setError(error.message);
+      return; // xoá bài lỗi thì giữ nguyên ảnh
+    }
+    setPosts((list) => list.filter((p) => p.id !== post.id));
+
+    // 3. Dọn file trong Storage (lỗi ở bước này không ảnh hưởng việc xoá bài)
     try {
-      await removeImages((imgs ?? []).map((i) => i.storage_path as string));
+      await removeImages(paths);
     } catch (e) {
       console.warn('Không xoá được một số file ảnh:', e);
     }
-
-    const { error } = await supabase.from('posts').delete().eq('id', post.id);
-    if (error) setError(error.message);
-    else setPosts((list) => list.filter((p) => p.id !== post.id));
   }
 
   if (loading) return <Spinner />;

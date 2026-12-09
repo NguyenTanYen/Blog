@@ -1,6 +1,6 @@
 -- =====================================================================
--- Blog Việt — Database schema cho Supabase (PostgreSQL)
--- Chạy toàn bộ file này 1 lần trong Supabase Dashboard > SQL Editor.
+-- Blog Việt — Migration 000: schema gốc (bảng, RLS, trigger, storage)
+-- Supabase GitHub integration tự chạy file này khi push lên nhánh main.
 -- =====================================================================
 
 create extension if not exists "pgcrypto";

@@ -2,10 +2,17 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../../lib/supabase';
 import { slugify } from '../../lib/format';
 import type { Tag } from '../../types';
+
+type TagRow = Tag & { post_tags: { count: number }[] };
 import Spinner from '../../components/Spinner';
 
+/** Tên chỉ có emoji/ký tự đặc biệt sẽ cho slug rỗng => dùng slug ngẫu nhiên để không trùng "" */
+function tagSlug(name: string): string {
+  return slugify(name) || `the-${Date.now().toString(36)}`;
+}
+
 export default function AdminTags() {
-  const [tags, setTags] = useState<Tag[]>([]);
+  const [tags, setTags] = useState<TagRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [newTagName, setNewTagName] = useState('');
@@ -18,9 +25,9 @@ export default function AdminTags() {
   }, []);
 
   async function loadTags() {
-    const { data, error } = await supabase.from('tags').select('*').order('name');
+    const { data, error } = await supabase.from('tags').select('*, post_tags(count)').order('name');
     if (error) setError(error.message);
-    else setTags((data ?? []) as Tag[]);
+    else setTags((data ?? []) as TagRow[]);
     setLoading(false);
   }
 
@@ -31,10 +38,7 @@ export default function AdminTags() {
     setCreating(true);
     setError(null);
 
-    const { error } = await supabase.from('tags').insert({
-      name,
-      slug: slugify(name),
-    });
+    const { error } = await supabase.from('tags').insert({ name, slug: tagSlug(name) });
 
     setCreating(false);
     if (error) {
@@ -49,7 +53,7 @@ export default function AdminTags() {
   async function handleUpdate(id: string) {
     const name = editName.trim();
     if (!name) return;
-    const { error } = await supabase.from('tags').update({ name, slug: slugify(name) }).eq('id', id);
+    const { error } = await supabase.from('tags').update({ name, slug: tagSlug(name) }).eq('id', id);
     if (error) {
       if (error.code === '23505') setError('Thẻ này đã tồn tại.');
       else setError(error.message);
@@ -60,7 +64,7 @@ export default function AdminTags() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Xoá thẻ này? Bài viết đang dùng thẻ này sẽ không bị ảnh hưởng (chỉ bỏ liên kết).')) return;
+    if (!confirm('Xoá thẻ này? Các bài viết vẫn giữ nguyên, chỉ bị gỡ thẻ.')) return;
     const { error } = await supabase.from('tags').delete().eq('id', id);
     if (error) setError(error.message);
     else setTags((list) => list.filter((t) => t.id !== id));
@@ -124,7 +128,7 @@ export default function AdminTags() {
                   </td>
                   <td><code>{tag.slug}</code></td>
                   <td>
-                    <span className="badge badge-ok">0</span>
+                    <span className="badge badge-ok">{tag.post_tags[0]?.count ?? 0}</span>
                   </td>
                   <td>{new Date(tag.created_at).toLocaleDateString('vi-VN')}</td>
                   <td className="actions">
@@ -141,9 +145,6 @@ export default function AdminTags() {
           </table>
         </div>
       )}
-      <p className="muted small">
-        Lưu ý: Cột "Số bài viết" chưa được tính toán real-time. Cần join với bảng post_tags để đếm.
-      </p>
     </div>
   );
 }

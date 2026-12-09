@@ -2,25 +2,26 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { SITE } from '../config';
 import Avatar from './Avatar';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+
+type Theme = 'light' | 'dark';
 
 export default function Layout() {
   const { session, profile, isAdmin, signInWithGoogle, signOut } = useAuth();
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
-
-  useEffect(() => {
-    const saved = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const initial = saved ?? (prefersDark ? 'dark' : 'light');
-    setTheme(initial);
-    document.documentElement.setAttribute('data-theme', initial);
-  }, []);
+  // Script trong index.html đã gắn data-theme trước khi React chạy => chỉ việc đọc lại
+  const [theme, setTheme] = useState<Theme>(() =>
+    document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light',
+  );
 
   const toggleTheme = () => {
-    const next = theme === 'light' ? 'dark' : 'light';
+    const next: Theme = theme === 'light' ? 'dark' : 'light';
     setTheme(next);
-    localStorage.setItem('theme', next);
     document.documentElement.setAttribute('data-theme', next);
+    try {
+      localStorage.setItem('theme', next);
+    } catch {
+      // chế độ ẩn danh / bị chặn storage: vẫn đổi theme, chỉ không nhớ lựa chọn
+    }
   };
 
   return (

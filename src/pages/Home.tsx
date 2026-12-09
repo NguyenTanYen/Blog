@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { PAGE_SIZE, SITE } from '../config';
 import type { Post, Tag } from '../types';
@@ -8,92 +8,107 @@ import Spinner from '../components/Spinner';
 
 type ListPost = Pick<Post, 'id' | 'title' | 'slug' | 'excerpt' | 'cover_url' | 'published_at'> & { tags?: Tag[] };
 
+const POST_SELECT = 'id, title, slug, excerpt, cover_url, published_at, post_tags(tags(id, name, slug))';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function withTags(rows: any[]): ListPost[] {
+  return rows.map(({ post_tags, ...p }) => ({
+    ...p,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    tags: (post_tags ?? []).map((pt: any) => pt.tags).filter(Boolean),
+  }));
+}
+
+/**
+ * Tìm kiếm (?q=) và lọc thẻ (?tag=) nằm trên URL:
+ * - link thẻ ở mọi nơi (/?tag=du-lich) đều hoạt động
+ * - có thể chia sẻ / F5 / bấm Back mà không mất bộ lọc
+ */
 export default function Home() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const q = (searchParams.get('q') ?? '').trim();
+  const tagSlug = searchParams.get('tag') ?? '';
+
+  const [input, setInput] = useState(q);
   const [posts, setPosts] = useState<ListPost[]>([]);
+  const [allTags, setAllTags] = useState<Tag[]>([]);
   const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [searchResults, setSearchResults] = useState<ListPost[] | null>(null);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [allTags, setAllTags] = useState<Tag[]>([]);
+  const requestId = useRef(0); // bỏ qua kết quả của request cũ nếu người dùng đổi bộ lọc nhanh
 
-  // Load tags for filter
-  useEffect(() => {
-    supabase.from('tags').select('*').order('name').then(({ data }) => {
-      setAllTags((data ?? []) as Tag[]);
-    });
-  }, []);
-
-  const loadPage = useCallback(async (pageIndex: number) => {
-    setLoading(true);
-    const from = pageIndex * PAGE_SIZE;
-    const { data, error } = await supabase
-      .from('posts')
-      .select(`
-        id, title, slug, excerpt, cover_url, published_at,
-        post_tags(tag_id, tags(id, name, slug))
-      `)
-      .eq('status', 'published')
-      .order('published_at', { ascending: false })
-      .range(from, from + PAGE_SIZE - 1);
-
-    if (error) setError(error.message);
-    else {
-      const rows = (data ?? []).map((p: any) => ({
-        ...p,
-        tags: p.post_tags?.map((pt: any) => pt.tags).filter(Boolean) ?? [],
-      })) as ListPost[];
-      setPosts((prev) => (pageIndex === 0 ? rows : [...prev, ...rows]));
-      setHasMore(rows.length === PAGE_SIZE);
-    }
-    setLoading(false);
-  }, []);
-
-  const handleSearch = useCallback(async (query: string) => {
-    setSearch(query);
-    if (!query.trim()) {
-      setSearchResults(null);
-      setPage(0);
-      void loadPage(0);
-      return;
-    }
-    setSearchLoading(true);
-    const { data, error } = await supabase
-      .from('posts')
-      .select(`
-        id, title, slug, excerpt, cover_url, published_at,
-        post_tags(tag_id, tags(id, name, slug))
-      `)
-      .eq('status', 'published')
-      .textSearch('search_vector', query, { config: 'simple' })
-      .order('published_at', { ascending: false })
-      .limit(50);
-
-    setSearchLoading(false);
-    if (error) {
-      setError(error.message);
-      setSearchResults([]);
-    } else {
-      const rows = (data ?? []).map((p: any) => ({
-        ...p,
-        tags: p.post_tags?.map((pt: any) => pt.tags).filter(Boolean) ?? [],
-      })) as ListPost[];
-      setSearchResults(rows);
-      setHasMore(false);
-    }
-  }, []);
+  useEffect(() => setInput(q), [q]);
 
   useEffect(() => {
     document.title = SITE.name;
-    if (!search.trim()) {
-      void loadPage(page);
-    }
-  }, [page, loadPage, search]);
+    supabase
+      .from('tags')
+      .select('*')
+      .order('name')
+      .then(({ data }) => setAllTags((data ?? []) as Tag[]));
+  }, []);
 
-  const currentPosts = search.trim() ? searchResults ?? [] : posts;
-  const isSearchMode = search.trim() !== '';
+  const load = useCallback(
+    async (pageIndex: number) => {
+      const id = ++requestId.current;
+      setLoading(true);
+      setError(null);
+
+      let postIds: string[] | null = null;
+      if (tagSlug) {
+        const { data: tag } = await supabase.from('tags').select('id').eq('slug', tagSlug).maybeSingle();
+        const { data: links } = tag
+          ? await supabase.from('post_tags').select('post_id').eq('tag_id', tag.id)
+          : { data: [] };
+        postIds = (links ?? []).map((l) => l.post_id as string);
+      }
+
+      let rows: ListPost[] = [];
+      let fetchError: string | null = null;
+      if (postIds === null || postIds.length > 0) {
+        let query = supabase.from('posts').select(POST_SELECT).eq('status', 'published');
+        if (postIds) query = query.in('id', postIds);
+        // websearch: gõ nhiều từ, "cụm từ", -loại-trừ đều không lỗi cú pháp
+        if (q) query = query.textSearch('search_vector', q, { type: 'websearch', config: 'simple' });
+        const from = pageIndex * PAGE_SIZE;
+        const { data, error } = await query
+          .order('published_at', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        if (error) fetchError = error.message;
+        else rows = withTags(data ?? []);
+      }
+
+      if (id !== requestId.current) return;
+      if (fetchError) setError(fetchError);
+      setPosts((prev) => (pageIndex === 0 ? rows : [...prev, ...rows]));
+      setHasMore(rows.length === PAGE_SIZE);
+      setPage(pageIndex);
+      setLoading(false);
+    },
+    [q, tagSlug],
+  );
+
+  useEffect(() => {
+    void load(0);
+  }, [load]);
+
+  function updateParams(next: { q?: string; tag?: string }) {
+    const params = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(next)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    setSearchParams(params);
+  }
+
+  function handleSearch(e: FormEvent) {
+    e.preventDefault();
+    updateParams({ q: input.trim() });
+  }
+
+  const activeTag = allTags.find((t) => t.slug === tagSlug);
+  const filtering = Boolean(q || tagSlug);
 
   return (
     <div className="container narrow">
@@ -102,52 +117,65 @@ export default function Home() {
         <p className="tagline">{SITE.tagline}</p>
       </section>
 
-      <form className="search-form" onSubmit={(e) => { e.preventDefault(); handleSearch(search); }}>
+      <form className="search-form" onSubmit={handleSearch} role="search">
         <input
-          className="search-input input-title"
+          className="search-input"
           type="search"
           placeholder="Tìm kiếm bài viết..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          autoFocus
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          aria-label="Tìm kiếm bài viết"
         />
-        <button type="submit" className="btn btn-primary" disabled={searchLoading}>
-          {searchLoading ? 'Đang tìm...' : 'Tìm'}
+        <button type="submit" className="btn btn-primary">
+          Tìm
         </button>
-        {isSearchMode && (
-          <button type="button" className="btn btn-ghost" onClick={() => { setSearch(''); handleSearch(''); }}>
-            Xoá tìm kiếm
-          </button>
-        )}
       </form>
 
       {allTags.length > 0 && (
-        <div className="post-tags" style={{ marginBottom: 20 }}>
+        <nav className="post-tags tag-filter" aria-label="Lọc theo thẻ">
+          <Link to={q ? `/?q=${encodeURIComponent(q)}` : '/'} className={`post-tag ${!tagSlug ? 'active' : ''}`}>
+            Tất cả
+          </Link>
           {allTags.map((tag) => (
-            <Link key={tag.id} to={`/?tag=${tag.slug}`} className="post-tag">{tag.name}</Link>
+            <button
+              key={tag.id}
+              type="button"
+              className={`post-tag ${tag.slug === tagSlug ? 'active' : ''}`}
+              onClick={() => updateParams({ tag: tag.slug === tagSlug ? '' : tag.slug })}
+            >
+              {tag.name}
+            </button>
           ))}
-        </div>
+        </nav>
+      )}
+
+      {filtering && !loading && (
+        <p className="filter-summary muted">
+          {posts.length === 0 ? 'Không tìm thấy bài viết' : `${posts.length}${hasMore ? '+' : ''} bài viết`}
+          {q && <> cho “{q}”</>}
+          {tagSlug && <> trong thẻ “{activeTag?.name ?? tagSlug}”</>}
+          {' · '}
+          <Link to="/">Xoá bộ lọc</Link>
+        </p>
       )}
 
       {error && <p className="error">Không tải được bài viết: {error}</p>}
 
-      {!loading && !searchLoading && currentPosts.length === 0 && !error && (
-        <p className="muted center">
-          {isSearchMode ? `Không tìm thấy bài viết cho "${search}"` : 'Chưa có bài viết nào được đăng.'}
-        </p>
+      {!filtering && !loading && posts.length === 0 && !error && (
+        <p className="muted center">Chưa có bài viết nào được đăng.</p>
       )}
 
       <div className="post-list">
-        {currentPosts.map((p) => (
+        {posts.map((p) => (
           <PostCard key={p.id} post={p} />
         ))}
       </div>
 
-      {(loading || searchLoading) && <Spinner />}
+      {loading && <Spinner />}
 
-      {!loading && !searchLoading && !isSearchMode && hasMore && posts.length > 0 && (
+      {!loading && hasMore && (
         <div className="center">
-          <button className="btn btn-ghost" onClick={() => setPage((p) => p + 1)}>
+          <button className="btn btn-ghost" onClick={() => load(page + 1)}>
             Xem thêm bài cũ hơn
           </button>
         </div>

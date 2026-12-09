@@ -33,8 +33,8 @@ Trình duyệt ──► Vercel (React + Vite, trang tĩnh)
 ## 📁 Cấu trúc thư mục
 
 ```
-supabase/schema.sql        # Toàn bộ bảng, RLS, trigger, storage — chạy 1 lần
-supabase/migrations/       # Các migration bổ sung (tags, search, rate limit)
+supabase/config.toml       # Cấu hình cho Supabase GitHub integration
+supabase/migrations/       # 000 schema gốc, 001 tags/search/rate limit, 002 sửa lỗi... (Supabase tự chạy)
 src/
   lib/                     # supabase client, upload ảnh, format/slugify
   contexts/AuthContext.tsx # đăng nhập Google, profile, isAdmin
@@ -47,8 +47,8 @@ src/
 
 ### 1. Tạo project Supabase
 1. Vào https://supabase.com → **New project** (nên chọn region Singapore cho gần Việt Nam).
-2. Mở **SQL Editor** → dán toàn bộ nội dung `supabase/schema.sql` → **Run**.
-3. Chạy tiếp file `supabase/migrations/001_add_tags_search_rate_limit.sql` (thêm tags, tìm kiếm, rate limit).
+2. Ở ô **GitHub** khi tạo project, chọn repo của blog (miễn phí). Từ đó mỗi lần push lên `main`, Supabase tự chạy các file mới trong `supabase/migrations/`.
+3. Không cần chạy SQL bằng tay.
 4. Vào **Project Settings → API**, copy **Project URL** và **anon / publishable key**.
 
 ### 2. Bật đăng nhập Google
@@ -103,18 +103,19 @@ Tải lại trang. Mục **Quản trị** sẽ xuất hiện trên thanh menu.
 |---|---|
 | **Bài viết** | CRUD bài viết (nháp/đăng), slug tự động, tóm tắt, ảnh bìa |
 | **Markdown Editor** | Viết + xem trước real-time, chèn ảnh inline, album ảnh |
-| **Tags** | Thêm/sửa/xoá thẻ, gán thẻ cho bài viết, lọc bài theo thẻ |
-| **Tìm kiếm** | Full-text search trên tiêu đề, tóm tắt, nội dung |
+| **Tags** | Thêm/sửa/xoá thẻ, đếm số bài mỗi thẻ, gán thẻ cho bài viết, lọc bài theo thẻ (`/?tag=...`) |
+| **Tìm kiếm** | Full-text search trên tiêu đề, tóm tắt, nội dung; gõ nhiều từ được; kết hợp với lọc thẻ (`/?q=...`) |
 | **Bình luận** | Đăng nhập Google, chọn ẩn danh, xoá bình luận của mình |
-| **Rate limit** | 1 bình luận / 30 giây / user (client + server-side) |
+| **Rate limit** | 1 bình luận / 30 giây / user, ép ở database (trigger), có đếm ngược trên giao diện; admin không bị giới hạn |
 | **Quản trị bình luận** | Admin sửa/ẩn/hiện/xoá, lọc ẩn danh, tìm kiếm |
 | **Quản trị người dùng** | Khoá/mở khoá, đổi tên hiển thị, xoá tất cả bình luận |
-| **Dark mode** | Toggle sáng/tối, lưu preference vào localStorage |
+| **Dark mode** | Toggle sáng/tối, mặc định theo hệ điều hành, nhớ lựa chọn, không nháy trắng khi tải trang |
 | **Responsive** | Hoạt động tốt trên mobile, tablet, desktop |
 
 ## ⚠️ Giới hạn đã biết
 - **Xoá hẳn tài khoản người dùng** phải làm trong Supabase Dashboard (Authentication → Users), vì thao tác này cần service role key, không được đặt ở frontend. Trong web có chức năng **Khoá** để thay thế.
-- Ảnh bìa và ảnh chèn trong nội dung không tự xoá khỏi Storage khi xoá bài (chỉ ảnh album mới tự xoá).
+- Khi xoá bài, ảnh album + ảnh bìa + ảnh chèn trong nội dung đều được dọn khỏi Storage. Nếu bạn dùng lại **cùng một ảnh** cho hai bài, xoá một bài sẽ làm ảnh ở bài kia bị mất.
+- Tìm kiếm phân biệt dấu: gõ "ca phe" sẽ không ra bài có "cà phê".
 - Gói free của Supabase có thể **tạm dừng project** nếu lâu không có truy cập, và có giới hạn dung lượng DB/Storage. Hãy kiểm tra trang pricing của Supabase để biết con số hiện tại.
 - Nếu chạy công cụ *Security Advisor* của Supabase, nó sẽ cảnh báo view `public_comments` là "security definer view". Đây là **cố ý**: view cần đọc bảng gốc nhưng chỉ trả ra tên hiển thị hoặc chữ "Ẩn danh".
 
@@ -124,3 +125,13 @@ npm run dev       # Chạy dev server (localhost:5173)
 npm run build     # Build production
 npm run preview   # Preview bản build local
 ```
+
+## 🚀 Cập nhật & deploy bằng 1 cú bấm
+
+Bấm đúp **`deploy_blog.bat`**. File sẽ: cài thư viện → build thử (lỗi thì dừng) → `git add` / `commit` / `push`.
+
+Sau khi push, hai việc **tự động** chạy:
+- **Supabase** chạy các file SQL mới trong `supabase/migrations/` (file đã chạy sẽ không chạy lại).
+- **Vercel** build và đưa web lên mạng.
+
+**Muốn thay đổi database?** Tạo file mới `supabase/migrations/003_ten_thay_doi.sql` (số lớn hơn file cuối). **Không sửa file cũ đã chạy.**

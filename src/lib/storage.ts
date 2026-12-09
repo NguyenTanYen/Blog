@@ -48,6 +48,21 @@ export async function uploadImage(file: File, folder = 'uploads'): Promise<Uploa
   return { url: data.publicUrl, path };
 }
 
+/** "https://xxx.supabase.co/storage/v1/object/public/post-images/covers/2026/a.jpg" -> "covers/2026/a.jpg" */
+export function storagePathFromUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const marker = `/object/public/${STORAGE_BUCKET}/`;
+  const i = url.indexOf(marker);
+  return i === -1 ? null : decodeURIComponent(url.slice(i + marker.length).split(/[?#]/)[0]);
+}
+
+/** Lấy đường dẫn Storage của ảnh bìa + mọi ảnh Markdown ![..](url) trong nội dung (chỉ ảnh thuộc bucket của blog). */
+export function extractPostImagePaths(coverUrl: string | null, content: string): string[] {
+  const urls = [coverUrl, ...Array.from(content.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g), (m) => m[1])];
+  const paths = urls.map(storagePathFromUrl).filter((p): p is string => Boolean(p));
+  return Array.from(new Set(paths));
+}
+
 export async function removeImages(paths: string[]): Promise<void> {
   if (paths.length === 0) return;
   const { error } = await supabase.storage.from(STORAGE_BUCKET).remove(paths);

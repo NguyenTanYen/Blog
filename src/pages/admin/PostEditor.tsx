@@ -103,39 +103,46 @@ export default function PostEditor({ id }: { id?: string }) {
       ? supabase.from('posts').update(payload).eq('id', id).select('id').single()
       : supabase.from('posts').insert(payload).select('id').single();
     const { data, error } = await query;
-    setSaving(false);
 
     if (error) {
+      setSaving(false);
       const text = error.code === '23505' ? 'Đường dẫn (slug) này đã tồn tại, hãy đổi slug khác.' : error.message;
       setMessage({ type: 'error', text });
       return;
     }
 
-    const postId = id ?? data?.id;
-    if (postId) {
-      // Sync tags
-      const existingTags = await supabase.from('post_tags').select('tag_id').eq('post_id', postId);
-      const existingIds = new Set((existingTags.data ?? []).map((t: { tag_id: string }) => t.tag_id));
-      const newIds = new Set(form.tagIds);
-
-      // Remove deleted tags
-      for (const tagId of existingIds) {
-        if (!newIds.has(tagId)) {
-          await supabase.from('post_tags').delete().eq('post_id', postId).eq('tag_id', tagId);
-        }
-      }
-      // Add new tags
-      for (const tagId of newIds) {
-        if (!existingIds.has(tagId)) {
-          await supabase.from('post_tags').insert({ post_id: postId, tag_id: tagId });
-        }
-      }
-    }
+    const tagError = await syncTags(id ?? data.id, form.tagIds);
+    setSaving(false);
 
     setForm((f) => ({ ...f, status, slug: payload.slug }));
     setPublishedAt(effectivePublishedAt);
-    setMessage({ type: 'ok', text: status === 'published' ? 'Đã lưu và đăng bài.' : 'Đã lưu bản nháp.' });
+    setMessage(
+      tagError
+        ? { type: 'error', text: `Đã lưu bài nhưng lỗi khi lưu thẻ: ${tagError}` }
+        : { type: 'ok', text: status === 'published' ? 'Đã lưu và đăng bài.' : 'Đã lưu bản nháp.' },
+    );
     if (!id && data) navigate(`/admin/bai-viet/${data.id}`, { replace: true });
+  }
+
+  /** Đồng bộ bảng post_tags với các thẻ đang chọn: 1 lệnh xoá + 1 lệnh thêm, có báo lỗi. */
+  async function syncTags(postId: string, selected: string[]): Promise<string | null> {
+    const { data: rows, error: readError } = await supabase.from('post_tags').select('tag_id').eq('post_id', postId);
+    if (readError) return readError.message;
+
+    const existing = new Set((rows ?? []).map((r) => r.tag_id as string));
+    const wanted = new Set(selected);
+    const toRemove = [...existing].filter((t) => !wanted.has(t));
+    const toAdd = [...wanted].filter((t) => !existing.has(t));
+
+    if (toRemove.length) {
+      const { error } = await supabase.from('post_tags').delete().eq('post_id', postId).in('tag_id', toRemove);
+      if (error) return error.message;
+    }
+    if (toAdd.length) {
+      const { error } = await supabase.from('post_tags').insert(toAdd.map((tag_id) => ({ post_id: postId, tag_id })));
+      if (error) return error.message;
+    }
+    return null;
   }
 
   async function handleCoverUpload(e: ChangeEvent<HTMLInputElement>) {
@@ -281,7 +288,8 @@ export default function PostEditor({ id }: { id?: string }) {
         <textarea rows={2} value={form.excerpt} onChange={(e) => update('excerpt', e.target.value)} maxLength={300} />
       </label>
 
-      <label className="field">
+      {/* div thay vì label: label không được lồng label (mỗi chip đã là một label) */}
+      <div className="field">
         <span>Thẻ (Tags)</span>
         {tagsLoading ? (
           <p className="muted small">Đang tải thẻ...</p>
@@ -304,10 +312,14 @@ export default function PostEditor({ id }: { id?: string }) {
                 {tag.name}
               </label>
             ))}
-            {tags.length === 0 && <p className="muted small">Chưa có thẻ nào. Tạo thẻ trong Supabase Dashboard &gt; Table Editor &gt; tags.</p>}
+            {tags.length === 0 && (
+              <p className="muted small">
+                Chưa có thẻ nào. <Link to="/admin/the">Tạo thẻ tại trang Thẻ (Tags)</Link>.
+              </p>
+            )}
           </div>
         )}
-      </label>
+      </div>
 
       <div className="field">
         <span>Ảnh bìa</span>
