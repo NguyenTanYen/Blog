@@ -1,4 +1,4 @@
-# Blog Việt
+# Blog Viết
 
 Blog cá nhân để viết, chia sẻ cuộc sống và hình ảnh. Người đọc đăng nhập Google để bình luận và có thể chọn **ẩn danh**. Khi đó người đọc khác không thấy tên, nhưng admin vẫn biết ai viết.
 
@@ -76,7 +76,7 @@ Tải lại trang. Mục **Quản trị** sẽ xuất hiện trên thanh menu.
 ### 5. Deploy lên Vercel (tự động)
 1. Đẩy code lên GitHub:
    ```bash
-   git init && git add . && git commit -m "Blog Việt v1"
+   git init && git add . && git commit -m "Blog Viet v1"
    git branch -M main
    git remote add origin https://github.com/<username>/blog-viet.git
    git push -u origin main

@@ -1,6 +1,6 @@
 export const SITE = {
-  name: import.meta.env.VITE_SITE_NAME || 'Blog Việt',
-  tagline: import.meta.env.VITE_SITE_TAGLINE || 'Nơi tôi viết, kể và chia sẻ cuộc sống',
+  name: import.meta.env.VITE_SITE_NAME || 'Blog Viết',
+  tagline: import.meta.env.VITE_SITE_TAGLINE || 'Nơi tôi viết về bản thân, cuộc sống và những điều mình nghĩ',
 };
 
 export const STORAGE_BUCKET = 'post-images';

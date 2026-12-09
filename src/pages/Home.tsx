@@ -113,6 +113,7 @@ export default function Home() {
   return (
     <div className="container narrow">
       <section className="hero">
+        <span className="eyebrow">~/nguyen-tan-yen · góc viết của mình</span>
         <h1>{SITE.name}</h1>
         <p className="tagline">{SITE.tagline}</p>
       </section>

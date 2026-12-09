@@ -29,6 +29,7 @@ export default function Layout() {
       <header className="site-header">
         <div className="container header-inner">
           <Link to="/" className="brand">
+            <span className="brand-dot" aria-hidden />
             {SITE.name}
           </Link>
           <nav className="nav">
@@ -52,7 +53,7 @@ export default function Layout() {
               </button>
             )}
             <button className="theme-toggle" onClick={toggleTheme} aria-label={theme === 'light' ? 'Bật dark mode' : 'Tắt dark mode'} title={theme === 'light' ? 'Dark mode' : 'Light mode'}>
-              {theme === 'light' ? '🌙' : '☀️'}
+              {theme === 'light' ? '☾' : '☀'}
             </button>
           </nav>
         </div>
