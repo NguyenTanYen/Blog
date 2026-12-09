@@ -1,4 +1,4 @@
-# Blog Việt
+# Blog Viết
 
 Blog cá nhân để viết, chia sẻ cuộc sống và hình ảnh. Người đọc đăng nhập Google để bình luận và có thể chọn **ẩn danh**. Khi đó người đọc khác không thấy tên, nhưng admin vẫn biết ai viết.
 
